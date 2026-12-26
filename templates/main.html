@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Department · The Innovative Solutions</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/work.css"><script defer src="/static/app.js"></script>
+{% macro token() %}<input type="hidden" name="csrf" value="{{session.csrf}}">{% endmacro %}
+{% macro form(kind,i=0) %}<form method="post" action="/save/{{kind}}/{{i}}">{{token()}}{% endmacro %}
+{% macro pick(name,opts,selected='',label='') %}<label>{{label}}<select name="{{name}}" required>{% for k in opts %}<option value="{{k}}" {{'selected' if selected==k}}>{{opts[k] if opts is mapping else k}}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro field(k,label,v='',type='text') %}<label>{{label}}<input name="{{k}}" type="{{type}}" value="{{v}}" required {{'minlength=6' if type=='password'}}></label>{% endmacro %}
+{% macro projectform(x=none) %}
+<details class="panel noPrint"><summary>{{'Edit project & team' if x else '+ New project'}}</summary>
+{{form('project',x.id if x else 0)}}{{field('title','Project name',x.title if x else '')}}
+<div class="grid">{{pick('track',labels,x.track if x else '','Team & lead')}}{{pick('priority',priorities,x.priority if x else 'Normal','Priority')}}{{field('due','Deadline',x.due if x else '','date')}}<label>Project owner<select name="owner">{% for uid,tr in assigned.items() %}<option data-team="{{tr}}" value="{{uid}}" {{'selected' if uid==(x.owner if x else g.me.id)}}>{{users[uid]}}</option>{% endfor %}</select></label></div>
+<label>Assigned team · owner included automatically</label><div class="flex">{% for u in people if u.role!='Management' %}<label class="chip" data-team="{{assigned[u.id]}}"><input type="checkbox" name="member" value="{{u.id}}" {{'checked' if x and u.id in x.members}}>{{u.name}}</label>{% endfor %}</div>
+<label>Client, goals and scope<textarea name="brief">{{x.brief if x else ''}}</textarea></label>
+{% if not x %}<label><input type="checkbox" name="starter" checked> Include 10 starter modules for this department</label>{% endif %}
+<button>Save project</button></form></details>{% endmacro %}
+<body>
+{% if page=='login' %}<main class="login"><div class="brand">TIS</div><p>The Innovative Solutions</p><h1>{{'Set up your AI department' if setup else 'Welcome back'}}</h1>
+{% for f in get_flashed_messages() %}<p>{{f}}</p>{% endfor %}
+<form method="post">{{token()}}{% if setup %}{{field('name','Your name')}}{% endif %}{{field('login','Username')}}{% if setup %}{{field('pw','Password · 6+ characters','','password')}}{% else %}<label>Password<input type="password" autocomplete="current-password" name="pw" required></label>{% endif %}<button>{{'Create admin account' if setup else 'Sign in'}}</button></form></main>
+{% elif page=='reset' %}<main class="login"><h1>Secure your TIS account</h1><p>Replace the temporary password before opening the dashboard.</p>{% for f in get_flashed_messages() %}<p>{{f}}</p>{% endfor %}<form method="post">{{token()}}{{field('pw','New password · 6+ characters','','password')}}{{field('confirm','Repeat new password','','password')}}<button>Save and continue</button></form>{{form('logout')}}<button>Sign out</button></form></main>
+{% else %}
+<aside><div class="identity"><div class="brand">TIS</div><b>The Innovative <br>Solutions</b></div><small>AI DEPARTMENT</small>
+<nav>{% for k,name in [('overview','Overview'),('projects','Projects'),('board','Task board'),('standup','Daily standup'),('team','Team'),('reports','Reports')] if not intern or k!='reports' %}<a href="/{{k}}" class="{{'current' if page==k or page=='project' and k=='projects'}}"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"><path d="{{['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M3 6h7l2 2h9v12H3z','M3 4h18v16H3z M9 4v16 M15 4v16','M3 5h18v13H9l-5 4v-4H3z M7 11l3 3 6-6','M3 21v-3a6 6 0 0112 0v3 M9 4a4 4 0 100 8 4 4 0 100-8 M16 5a4 4 0 010 7q5 1 5 8','M4 3v18h17 M9 16V9 M14 16V5 M19 16v-5'][loop.index0]}}"/></svg>{{{'overview':'My work','projects':'My projects','team':'My profile'}.get(k,name) if intern else name}}</a>{% endfor %}</nav>
+<div class="profile">{{g.me.name}} · {{'Super Admin' if g.me.role=='Admin' else g.me.role}}{{form('logout')}}<button>Sign out</button></form></div></aside>
+<main><header><div><small>WORKSPACE &nbsp; / &nbsp; AI DEPARTMENT</small><h1>{{p0.title if p0 else {'board':'Task board','overview':'My work','team':'My profile','projects':'My projects','standup':'Daily standup'}[page] if intern else {'board':'Task board','overview':'Department overview','projects':'Projects','standup':'Daily standup','team':'Team & reporting','reports':'Management report'}[page]}}</h1></div>
+{% if g.manager and page in ['overview','projects','board'] %}<button data-new>＋ New project</button>{% elif page=='reports' %}<button id="print">Print / Save PDF</button>{% elif page!='standup' and g.me.role!='Management' %}<a class="button" href="/standup">Update standup</a>{% endif %}</header>
+{% for f in get_flashed_messages() %}<p class="notice noPrint">{{f}}</p>{% endfor %}
+{% if g.manager and page in ['overview','projects','board'] %}<dialog id="newProject"><button class="close" aria-label="Close">×</button>{{projectform()}}</dialog>{% endif %}
+{% if page in ['overview','board'] %}{% include 'work.html' %}
+{% elif page in ['overview','reports','projects'] %}
+{% if page!='projects' %}<section class="stats">
+{% for title,n in [('Active projects',projects|rejectattr('pct','equalto',100)|list|length),('Overdue',projects|selectattr('late')|list|length),('Blocked modules',projects|sum(attribute='blocked')),('Standups today',(submitted|length)|string+' submitted')] %}
+<div><span>{{title}}</span><strong>{{n}}</strong></div>{% endfor %}</section>
+<div class="grid">{% for tr in scope %}{% set ps=projects|selectattr('track','equalto',tr)|list %}{% set ts=ps|map(attribute='tasks')|sum(start=[]) %}<article class="track"><small>0{{loop.index}} &nbsp; / &nbsp; {{ps|length}} PROJECTS</small><h2>{{tr}}</h2><div>Lead · {{leads[tr]}}</div><progress max="{{ts|length or 1}}" value="{{ps|sum(attribute='done')}}"></progress>{{ps|sum(attribute='done')}} of {{ts|length}} modules complete</article>{% endfor %}</div>
+{% endif %}
+
+<div class="bar"><h2>Project progress</h2><input id="find" placeholder="Find a project, person or priority" class="noPrint"></div>
+<p>Overdue work appears first. Progress counts completed modules, weighted equally.</p>
+{% for x in projects %}<article class="panel searchable"><div class="bar"><div><small>{{x.track}}</small><h2><a href="/project/{{x.id}}">{{x.title}} ↗</a></h2></div><b class="badge {{x.priority}}">{{x.priority}}</b></div>
+<div class="bar"><span>Owner · {{users[x.owner]}}</span><b class="{{'risk' if x.late}}">{{'Overdue' if x.late else 'Due'}} · {{x.due}}</b></div>
+<progress value="{{x.pct}}" max="100"></progress><div class="bar"><b>{{x.pct}}% · {{x.done}}/{{x.tasks|length}} done</b><span class="{{'risk' if x.blocked}}">{{x.blocked}} blocked</span></div>
+{% if page!='overview' %}<p>Team · {% for u in x.members %}{{users[u]}}{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
+{% for t in x.tasks if t.state=='Blocked' or page=='reports' %}<div class="line">{{t.title}} · {{users[t.u]}} · <b>{{t.state}}</b> {{t.note}}</div>{% endfor %}
+</article>{% else %}<article class="panel">No projects yet. {% if g.manager %}Add your team under <a href="/team">Team</a>, then create a project above.{% else %}Ask your lead to assign a project.{% endif %}</article>{% endfor %}
+{% if page!='projects' %}<h2>Standup blockers</h2>{% for r in updates if r.block %}<div class="panel">{{users[r.u]}} · {{ids[r.p]}} — {{r.block}}</div>{% else %}<p>No blockers reported today.</p>{% endfor %}{% endif %}
+{% elif page=='project' %}
+{% set x=p0 %}<a href="/projects">← All projects</a><article class="track"><small>{{x.track}} · {{x.priority}} priority</small><h2>{{x.pct}}% complete · Due {{x.due}}</h2><progress value="{{x.pct}}" max="100"></progress>Owner · {{users[x.owner]}}<div>{{x.brief}}</div></article>
+{% if g.manager %}{{projectform(x)}}{% endif %}
+<h2>Modules · {{x.done}} of {{x.tasks|length}} complete</h2>
+{% for t in x.tasks %}<details class="panel"><summary>{{t.title}} · {{users[t.u]}} <b class="{{'risk' if t.state=='Blocked'}}"> / {{t.state}}</b></summary>
+<p>Updated {{t.updated}} · {{t.note or 'No notes'}}</p>
+{% if t.due %}<p>Module due · {{t.due}}</p>{% endif %}{% if g.manager or g.me.id==t.u and g.me.role=='Intern' and t.state!='Done' %}{{form('status',t.id)}}
+{% if g.manager %}{{field('title','Module',t.title)}}<label>Module deadline<input name="deadline" type="date" value="{{t.due or ''}}"></label><label>Assigned to<select name="u">{% for u in x.members %}<option value="{{u}}" {{'selected' if u==t.u}}>{{users[u]}}</option>{% endfor %}</select></label>{% endif %}
+{{pick('state',states[:-1] if intern else states,t.state,'Status')}}<label>Progress, blocker or test evidence<textarea name="note">{{t.note}}</textarea></label><button>Save changes</button></form>{% endif %}{% for e in timeline.get(t.id,[]) %}<div class="event">{{e.stamp}} IST · {{users[e.u]}} · {{e.state}} · {{e.note}}</div>{% endfor %}</details>{% endfor %}
+{% if g.manager %}<details class="panel"><summary>+ Add module</summary>{{form('task',x.id)}}{{field('title','Module name')}}<label>Assigned to<select name="u">{% for u in x.members %}<option value="{{u}}">{{users[u]}}</option>{% endfor %}</select></label><button>Add module</button></form></details>{% endif %}
+<h2>Documentation</h2><article class="panel">{% for d in x.docs %}<p><a href="{{d.url}}" target="_blank" rel="noopener noreferrer">{{d.title}} ↗</a></p>{% else %}No links yet.{% endfor %}
+{% if g.me.role!='Management' %}<details><summary>+ Link document, repository or deployment</summary>{{form('doc',x.id)}}{{field('title','Title')}}{{field('url','HTTPS link · never include credentials','','url')}}<button>Save link</button></form></details>{% endif %}</article>
+{% elif page=='standup' %}
+<form class="bar"><input type="date" name="day" value="{{dt}}" max="{{g.today}}"><button>View date</button></form>
+{% if dt==g.today %}{% if intern %}
+<article class="panel"><h2>{{'Edit' if daily else 'Submit'}} general standup</h2><span>Shared with {{leads[g.me.track]}} and department management. Use this for learning or work outside a project.</span>
+{{form('daily')}}<label>What did you finish?<textarea required name="done">{{daily.done if daily}}</textarea></label><label>What is your plan today?<textarea required name="plan">{{daily.plan if daily}}</textarea></label><label>Any blockers? (optional)<textarea name="block">{{daily.block if daily}}</textarea></label><button>Save standup</button></form></article>
+{% else %}<p>Awaiting updates · {% for u in active if u not in submitted %}{{users[u]}} {% else %}None{% endfor %}</p>{% endif %}
+{% for x in projects if g.me.id in x.members and g.me.role!='Management' %}{% set r=updates|selectattr('u','equalto',g.me.id)|selectattr('p','equalto',x.id)|first %}<details class="panel"><summary>{{'Edit' if r else 'Submit'}} · {{x.title}}</summary>{{form('standup',x.id)}}<label>What did you finish?<textarea required name="done">{{r.done if r}}</textarea></label><label>What will you work on today?<textarea required name="plan">{{r.plan if r}}</textarea></label><label>Where do you need help?<textarea name="block">{{r.block if r}}</textarea></label><button>Save update</button></form></details>{% endfor %}{% endif %}
+{% if not intern %}<section class="paper heat"><h2>Intern check-ins · Last 7 days</h2><table><thead><tr><th>Intern</th>{% for d in days %}<th>{{d[8:]}}/{{d[5:7]}}</th>{% endfor %}</tr></thead><tbody>
+{% for u in roster %}<tr><td>{{u.name}}</td>{% for d in days %}<td><a href="/standup?day={{d}}" class="{{'sent' if (u.id,d) in attendance}}" title="{{d}}">{{'✓' if (u.id,d) in attendance else '–'}}</a></td>{% endfor %}</tr>{% endfor %}</tbody></table></section>{% endif %}
+<h2>{{'My updates' if intern else 'Team updates'}}</h2>{% for r in updates %}<article class="panel"><b>{{users[r.u]}} · {{ids[r.p]}}</b><p>Completed · {{r.done}}</p><p>Plan · {{r.plan}}</p>{% if r.block %}<b class="risk">Blocked · {{r.block}}</b>{% endif %}</article>{% else %}<p>No submissions for this date.</p>{% endfor %}
+{% elif page=='team' %}
+
+{% macro person(u) %}
+{% set ts=projects|map(attribute='tasks')|sum(start=[])|selectattr('u','equalto',u.id)|list %}
+<div class="person"><div class="bar"><b>{{u.name}}</b>{% if g.me.role=='Admin' %}<span>Username · {{u.login}}</span>{% endif %}<span>{{ts|rejectattr('state','equalto','Done')|list|length}} open · {{ts|selectattr('state','equalto','Done')|list|length}} done</span></div>
+{% for x in projects if u.id in x.members %}<div><a href="/project/{{x.id}}">{{x.title}}</a> · {{ts|selectattr('p','equalto',x.id)|selectattr('state','equalto','Done')|list|length}}/{{ts|selectattr('p','equalto',x.id)|list|length}} modules</div>{% endfor %}</div>
+{% endmacro %}
+{% if intern %}<article class="track"><small>{{g.me.track}}</small><h2>{{g.me.name}}</h2>Intern · Reporting to {{leads[g.me.track]}}</article>{% else %}
+{% for a in people if a.role=='Admin' %}<div class="boss"><div class="avatar">{{a.name[0]}}</div><div><small>SUPER ADMIN</small><h2>{{a.name}}</h2><span>Both departments</span></div></div>{% endfor %}
+<div class="branches {{'solo' if scope|length==1}}">{% for tr in scope %}
+{% set team=people|selectattr('track','equalto',tr)|selectattr('role','equalto','Intern')|list %}
+<article class="branch"><div class="cap"><small>TEAM 0{{tracks.index(tr)+1}}</small><h2>{{'CCTV Models' if tr==tracks[0] else 'Chatbot / Calling Agent CRM'}}</h2>
+<div class="leader"><div class="avatar">{{leads[tr][0]}}</div><div><strong>{{leads[tr]}}</strong><br>Team Lead {{'· Login pending' if tr not in heads}}</div></div></div>
+<div class="roster"><small>{{team|length}} INTERNS &nbsp; / &nbsp; {{projects|selectattr('track','equalto',tr)|list|length}} PROJECTS</small>
+{% for u in team %}{{person(u)}}{% else %}<p>No interns assigned yet.</p>{% endfor %}
+{% if g.me.role=='Admin' %}
+{% if tr not in heads %}<details><summary>Set up {{leads[tr]}}’s lead login</summary>{{form('user')}}<input type="hidden" name="role" value="Lead"><input type="hidden" name="track" value="{{tr}}">{{field('name','Lead name',leads[tr])}}{{field('login','Username')}}{{field('pw','Temporary password · 6+ characters','','password')}}<button>Create lead account</button></form></details>{% endif %}
+<details><summary>+ Add intern under {{leads[tr].split()[0]}}</summary>{{form('user')}}<input type="hidden" name="role" value="Intern"><input type="hidden" name="track" value="{{tr}}">{{field('name','Intern name')}}{{field('login','Username')}}{{field('pw','Temporary password · 6+ characters','','password')}}<button>Add to team</button></form></details>
+{% endif %}</div></article>{% endfor %}</div>
+<h2>Lead workload</h2>{% for tr in scope if tr in heads %}<article class="panel">{{person(heads[tr])}}</article>{% endfor %}
+{% if g.me.role=='Admin' %}
+<details class="panel"><summary>Management · read-only access</summary>
+{% for u in people if u.role=='Management' %}<p>{{u.name}}</p>{% endfor %}
+{{form('user')}}<input type="hidden" name="role" value="Management">{{field('name','Name')}}{{field('login','Username')}}{{field('pw','Temporary password · 6+ characters','','password')}}<button>Create viewer account</button></form></details>{% endif %}
+{% endif %}<details class="panel"><summary>Change my password</summary>{{form('password')}}{{field('old','Current password','','password')}}{{field('pw','New password · 6+ characters','','password')}}<button>Update password</button></form></details>
+{% endif %}</main>{% endif %}</body></html>

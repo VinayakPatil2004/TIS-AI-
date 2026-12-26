@@ -1,0 +1,45 @@
+{% macro avatar(name,n) %}<span class="face c{{n%5}}">{{name[0]}}{{name.split()[-1][0] if name.split()|length>1}}</span>{% endmacro %}
+{% macro taskrow(t) %}
+<div class="job" data-track="{{t.track}}" data-state="{{t.state}}" data-owner="{{t.u}}" data-id="{{t.id}}" data-urgent="{{'yes' if t in upcoming else 'no'}}">
+<details><summary><i class="dot s{{states.index(t.state)}}"></i><div><b>{{t.title}}</b><div class="meta">{{t.project}} · {{users[t.u]}}</div></div>
+<div class="end"><span class="pill s{{states.index(t.state)}}">{{t.state}}</span><span class="{{'risk' if t.deadline<g.today and t.state!='Done'}}">{{t.deadline}}</span></div></summary>
+<div class="inside"><a href="/project/{{t.p}}">Open project ↗</a> · {{t.priority}} priority · {{'Module' if t.due else 'Project'}} deadline
+{% if g.manager or intern and t.state!='Done' %}
+{{form('status',t.id)}}<input type="hidden" name="return_to" value="{{'board' if page=='board' else 'mine' if page=='overview' else 'project'}}">
+{% if g.manager %}{{field('title','Module name',t.title)}}<div class="grid"><label>Owner<select name="u">{% for u in t.members %}<option value="{{u}}" {{'selected' if u==t.u}}>{{users[u]}}</option>{% endfor %}</select></label><label>Module deadline<input name="deadline" type="date" value="{{t.due or ''}}"></label></div>{% endif %}
+<label>Status<select name="state">{% for st in states if not intern or st!='Done' %}<option {{'selected' if st==t.state}}>{{st}}</option>{% endfor %}</select></label>
+<label>Work notes or blockers<textarea name="note">{{t.note}}</textarea></label><button>Save update</button></form>
+{% else %}<p>{{t.note}}</p>{% endif %}
+{% if timeline.get(t.id) %}<h3>Update history</h3>{% for e in timeline[t.id] %}<div class="event"><b>{{e.state}}</b> · {{users[e.u]}} · {{e.stamp}} IST<div>{{e.note}}</div></div>{% endfor %}{% endif %}</div></details>
+{% set next={'To do':'In progress','In progress':'Review','Blocked':'In progress','Review':'Done'}.get(t.state) %}
+{% if next and (g.manager or intern and t.state!='Review') %}
+{{form('advance',t.id)}}<input type="hidden" name="previous" value="{{t.state}}"><input type="hidden" name="origin" value="{{page}}"><button class="quick">{{{'To do':'Start task','In progress':'Send for review','Review':'Approve','Blocked':'Resume'}[t.state]}} →</button></form>
+{% endif %}</div>
+{% endmacro %}
+{% if page=='overview' %}
+{% set total=roster|length %}{% set sent=total-waiting|length %}
+<section class="welcome"><div><small>{{stamp}} · IST</small><h2>Hello, {{g.me.name.split()[0]}}</h2>
+{% if intern %}<div>{{g.me.track}} &nbsp; / &nbsp; Lead · {{leads[g.me.track]}}</div>{% else %}<div>{{total}} interns &nbsp; · &nbsp; {{scope|length}} {{'teams' if scope|length>1 else 'team'}} &nbsp; · &nbsp; {{upcoming|length}} modules overdue or due within 7 days</div>{% endif %}</div>
+<svg viewBox="0 0 280 120" aria-hidden="true"><g fill="none" stroke="#c8caff" stroke-width="1.3">{% for n in range(15) %}<path d="M-15 {{100+n*3}} C80 {{110-n*7}},130 {{-60+n*8}},310 {{30+n*8}}"/>{% endfor %}</g><path d="M146 30l7 18 18 7-18 7-7 18-7-18-18-7 18-7z" fill="#dbff93"/><circle cx="225" cy="30" r="5" fill="white"/></svg></section>
+<section class="metrics">{% for label,val,url,style in [('Active projects',projects|rejectattr('pct','equalto',100)|list|length,'/projects','blue'),('In review',work|selectattr('state','equalto','Review')|list|length,'/board?state=Review','gold'),('Blocked',work|selectattr('state','equalto','Blocked')|list|length,'/board?state=Blocked','rose'),('Completed',work|selectattr('state','equalto','Done')|list|length,'/board?state=Done','green')] %}
+<a href="{{url}}" class="{{style}}"><i></i>{{label}}<b>{{val}}</b><em>↗</em></a>{% endfor %}</section>
+<div class="split"><div>
+<section class="paper"><div class="bar"><h2>{{'My modules' if intern else 'Needs attention'}}</h2><a href="/board">All tasks →</a></div>
+{% for r in updates if r.block %}<a class="block" href="/standup">{{users[r.u]}} · {{r.block}}</a>{% endfor %}
+{% for t in work if (intern and t.state!='Done') or t.state in ['Blocked','Review'] or t in upcoming %}{{taskrow(t)}}
+{% else %}<div class="blank"><b>{{'No modules assigned yet.' if intern and not work else 'Your queue is clear' if projects else 'Start your first project'}}</b><p>{{'Submit a standup while you wait for your first assignment.' if intern and not work else 'Reviews, blockers and upcoming deadlines appear here.' if projects or not g.manager else 'Pick a team and deadline. We’ll prepare the modules for you.'}}</p>
+{% if not projects and g.manager %}<button data-new>＋ Create project</button>{% elif intern %}<a href="/standup">Daily standup →</a>{% endif %}</div>{% endfor %}</section>
+<section class="paper"><div class="bar"><h2>{{'My projects' if intern else 'Project progress'}}</h2><a href="/projects">View all →</a></div>
+{% for x in projects %}<a class="pr" href="/project/{{x.id}}"><div class="bar">{{x.title}}<b>{{x.pct}}%</b></div><progress max="100" value="{{x.pct}}"></progress><div class="meta">{{x.priority}} · {{x.due}} · {{x.done}}/{{x.tasks|length}} modules</div></a>{% else %}
+{% for tr in scope %}<div class="pr"><b>{{tr}}</b><div class="meta">{{leads[tr]}} · No projects assigned</div></div>{% endfor %}{% endfor %}</section></div>
+<div><section class="paper"><div class="bar"><h2>Daily standup</h2><a href="/standup">{{'Update' if intern else 'Open'}} →</a></div>
+<div class="daily"><strong style="--pct:{{(100*sent/(total or 1))|int}}%"><b>{{sent}}/{{total}}</b></strong><div><b>{{'Submitted' if sent==total and total else 'Awaiting updates'}}</b><div class="meta">{{'Your update' if intern else 'Intern check-ins'}} · Today</div></div></div>
+{% for tr in scope %}{% set group=roster|selectattr('track','equalto',tr)|list %}{% if group %}<div class="group">{{tr}}</div>
+{% for u in group %}<div class="who">{{avatar(u.name,u.id)}}<span>{{u.name}}</span><b class="{{'ok' if u.id in submitted}}">{{'Sent' if u.id in submitted else 'Pending'}}</b></div>{% endfor %}{% endif %}{% endfor %}
+{% if intern %}<a class="button stretch" href="/standup">{{'Edit standup' if sent else 'Submit standup'}}</a>{% endif %}</section></div></div>
+{% elif page=='board' %}
+<div class="paper"><div class="filters"><input id="taskSearch" placeholder="Search task or project" aria-label="Search tasks"><select id="statusFilter" aria-label="Status"><option value="">All statuses</option>{% for st in states %}<option>{{st}}</option>{% endfor %}</select>
+<select id="ownerFilter" aria-label="Owner"><option value="">All owners</option>{% for u in people if u.id in work|map(attribute='u')|list %}<option value="{{u.id}}">{{u.name}}</option>{% endfor %}</select></div>
+<div class="tabs"><button data-view="list" class="on">List</button><button data-view="kanban">Board</button><button id="urgent">Due in 7 days + overdue</button></div>
+<div id="jobs">{% for t in work %}{{taskrow(t)}}{% endfor %}</div><div class="blank" id="noJobs" hidden>No tasks match this view. <a href="/board">Reset filters</a> · <a href="/projects">Open projects</a></div></div>
+{% endif %}

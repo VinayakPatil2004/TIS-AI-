@@ -1,0 +1,16 @@
+private/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+.env*
+.venv/
+venv/
+*.log
+*.zip
+*.sql
+*.pem
+*.key
+.pytest_cache/
+uploads/
+backups/
